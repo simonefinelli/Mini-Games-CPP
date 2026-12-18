@@ -4,6 +4,7 @@
  * @author SimoX
  * @date 2024-10-24
  */
+#include <stdexcept>
 #include "ScreenBuffer.h"
 
 // ========================================================================== //
@@ -86,10 +87,10 @@ void ScreenBuffer::clear_surface(const Color& c) {
  */
 void ScreenBuffer::set_pixel(const Color& color, int x, int y) {
     // check surface
-    if (!m_surface_ptr) std::runtime_error("Surface not found!");
-    // check boudaries
-    if (!((y >= 0 and y < m_surface_ptr->h) and (x >= 0 and x < m_surface_ptr->w))) 
-        std::runtime_error("Pixel out of boudaries!");
+    if (!m_surface_ptr) throw std::runtime_error("Surface not found!");
+    // check boundaries: pixels outside the surface are clipped (not drawn)
+    if (!((y >= 0 and y < m_surface_ptr->h) and (x >= 0 and x < m_surface_ptr->w)))
+        return;
 
     // Exclusive access to the surface until Unlock
     if (SDL_MUSTLOCK(m_surface_ptr)) SDL_LockSurface(m_surface_ptr);
@@ -153,7 +154,7 @@ ScreenBuffer::~ScreenBuffer() {
  * Transform 2D index in 1D index
  */
 size_t ScreenBuffer::get_index(int row, int col) {
-    if (!m_surface_ptr) std::runtime_error("Surface not found!");
+    if (!m_surface_ptr) throw std::runtime_error("Surface not found!");
 
     return m_surface_ptr->w * row + col;
 }
