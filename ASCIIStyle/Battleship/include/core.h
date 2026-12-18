@@ -8,11 +8,11 @@
 #include <string>
 #include "player.h"
 
-#ifndef HANGMANGAME_CORE_H
-#define HANGMANGAME_CORE_H
+#ifndef BATTLESHIP_CORE_H
+#define BATTLESHIP_CORE_H
 
 GameData initialize_game();
 
 bool game_is_over(const GameData &gd);
 
-#endif //HANGMANGAME_CORE_H
+#endif //BATTLESHIP_CORE_H
