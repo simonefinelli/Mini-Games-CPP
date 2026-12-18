@@ -54,16 +54,15 @@ void ScreenBuffer::init(uint32_t width, uint32_t height, bool alpha_channel) {
         m_surface_ptr = SDL_CreateRGBSurface(0, width, height, 32, 0, 0, 0, 0);
     }
 
-    SDL_PixelFormat* pixel_format_ptr = m_surface_ptr->format;
-    std::cout << "The RGBA surface pixel format is: "
-              << SDL_GetPixelFormatName(pixel_format_ptr->format) << std::endl;  // SDL_PIXELFORMAT_ARGB8888
-
-
     if (!m_surface_ptr) {
         std::cerr << "Error: Failed to create RGBA surface: " << SDL_GetError() << std::endl;
         SDL_Quit();
         exit(1);
     }
+
+    SDL_PixelFormat* pixel_format_ptr = m_surface_ptr->format;
+    std::cout << "The RGBA surface pixel format is: "
+              << SDL_GetPixelFormatName(pixel_format_ptr->format) << std::endl;  // SDL_PIXELFORMAT_ARGB8888
 
     clear_surface();
 
