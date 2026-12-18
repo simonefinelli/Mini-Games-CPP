@@ -75,7 +75,7 @@ target_include_directories(GraphicsStatic PRIVATE
 )
 target_link_libraries(GraphicsStatic PRIVATE 
     ${VEC2D_LIB_DIR}/libVec2D.so  # Vec2D lib (Shared)
-    ${SHAPES_LIB_DIR}/libSheps.so  # Shapes lib (Shared)
+    ${SHAPES_LIB_DIR}/libShapes.so  # Shapes lib (Shared)
 )
 
 # # Create the shared library
@@ -91,7 +91,7 @@ target_link_libraries(GraphicsStatic PRIVATE
 # )
 # target_link_libraries(GraphicsShared PRIVATE 
 #     ${VEC2D_LIB_DIR}/libVec2D.so  # Vec2D lib (Shared)
-#     ${SHAPES_LIB_DIR}/libSheps.so  # Shapes lib (Shared)
+#     ${SHAPES_LIB_DIR}/libShapes.so  # Shapes lib (Shared)
 # )
 
 # Position Independent Code (PIC) is required for shared libraries or static included in shared library
