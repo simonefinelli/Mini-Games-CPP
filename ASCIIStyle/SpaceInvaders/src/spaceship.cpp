@@ -234,6 +234,7 @@ void init_alien(Alien &a, alien_type type, int x_offset, int y_offset, const coo
         default: ;
     }
     a.status = ALIVE;
+    a.ammo = MAX_ALIEN_AMMO;  // refill ammo for the new level
     a.explosion.timer = FPS * ALIEN_EXPLOSION_DURATION;
 }
 
@@ -812,4 +813,5 @@ void reset_all_alien_bombs(AlienFleet& alien_fleet) {
             }
         }
     }
+    alien_fleet.bombs_in_play = 0;
 }
