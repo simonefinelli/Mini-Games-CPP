@@ -217,6 +217,7 @@ struct Alien {
             this->status = other.status;
             this->sprite = other.sprite;
             this->explosion = other.explosion;
+            this->bombs = other.bombs;
             this->ammo = other.ammo;
             this->points = other.points;
             this->spawn_delay = other.spawn_delay;
@@ -276,9 +277,7 @@ struct AlienFleet {
             this->animation_frame = other.animation_frame;
             this->movement_speed = other.movement_speed;
             this->game_line = other.game_line;
-            this->advancing = advancing;
-            
-            // no need to assign `aliens` because it is const
+            this->advancing = other.advancing;
         }
         return *this;
     }
