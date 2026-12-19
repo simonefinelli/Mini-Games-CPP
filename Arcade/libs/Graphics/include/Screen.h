@@ -9,7 +9,9 @@
 
 #include <SDL2/SDL.h>
 #include <stdint.h>
+#include <string>
 #include <vector>
+#include "AsciiFont.h"
 #include "Circle2D.h"
 #include "Color.h"
 #include "Line2D.h"
@@ -42,6 +44,21 @@ public:
     void draw(const Triangle2D& triangle, const Color& color, bool fill=false, const Color& fill_color=Color::White());
     void draw(const Rectangle2D& rectangle, const Color& color, bool fill=false, const Color& fill_color=Color::White());
     void draw(const Circle2D& circle, const Color& color, bool fill=false, const Color& fill_color=Color::White());
+
+    // ASCII text, drawn with the built-in AsciiFont (x, y = top-left pixel).
+    // scale enlarges every font pixel to a scale x scale block.
+    void draw_glyph(char c, int x, int y, const Color& color, int scale=1);
+    void draw_text(const std::string& text, int x, int y, const Color& color, int scale=1);
+
+    // Smooth (anti-aliased) shapes. Coordinates are in pixels and may be
+    // fractional; the colour's alpha channel is respected.
+    void fill_rect(float x, float y, float w, float h, const Color& color);
+    void fill_vertical_gradient(float x, float y, float w, float h, const Color& top, const Color& bottom);
+    void draw_thick_line(const Vec2D& p0, const Vec2D& p1, float thickness, const Color& color);  // round ends
+    void fill_circle(const Vec2D& center, float radius, const Color& color);
+    void draw_ring(const Vec2D& center, float radius, float thickness, const Color& color);  // radius = middle of the stroke
+    void fill_rounded_rect(float x, float y, float w, float h, float corner_radius, const Color& color);
+    void fill_polygon(const std::vector<Vec2D>& points, const Color& color);
 
     // Destructor =========================================================== //
     ~Screen();

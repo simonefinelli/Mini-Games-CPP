@@ -4,6 +4,7 @@
  * @author SimoX
  * @date 2024-10-24
  */
+#include <algorithm>
 #include <stdexcept>
 #include "ScreenBuffer.h"
 
@@ -106,6 +107,51 @@ void ScreenBuffer::set_pixel(const Color& color, int x, int y) {
     //     std::cout << "index: " << index_position << " out of area: " << m_surface_area << std::endl;
 
     if (SDL_MUSTLOCK(m_surface_ptr)) SDL_UnlockSurface(m_surface_ptr);
+}
+
+namespace {
+
+/**
+ * Blend an ARGB8888 colour over an opaque destination pixel, with alpha 0..255.
+ * Red and blue are blended together in one multiplication, green in another.
+ */
+inline uint32_t blend_argb(uint32_t src, uint32_t alpha, uint32_t dst) {
+    if (alpha >= 255) return src | 0xFF000000;
+    const uint32_t inv = 255 - alpha;
+    const uint32_t rb = (((src & 0x00FF00FF) * alpha + (dst & 0x00FF00FF) * inv) >> 8) & 0x00FF00FF;
+    const uint32_t g = (((src & 0x0000FF00) * alpha + (dst & 0x0000FF00) * inv) >> 8) & 0x0000FF00;
+    return 0xFF000000 | rb | g;
+}
+
+}  // namespace
+
+void ScreenBuffer::blend_pixel(uint32_t argb, float coverage, int x, int y) {
+    if (!m_surface_ptr) throw std::runtime_error("Surface not found!");
+    if (x < 0 or y < 0 or x >= m_surface_ptr->w or y >= m_surface_ptr->h) return;
+    if (coverage <= 0.0f) return;
+
+    const uint32_t alpha = static_cast<uint32_t>((argb >> 24) * (coverage >= 1.0f ? 1.0f : coverage) + 0.5f);
+    if (alpha == 0) return;
+
+    uint32_t* row = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(m_surface_ptr->pixels) + y * m_surface_ptr->pitch);
+    row[x] = blend_argb(argb, alpha, row[x]);
+}
+
+void ScreenBuffer::fill_span(uint32_t argb, int y, int x_begin, int x_end) {
+    if (!m_surface_ptr) throw std::runtime_error("Surface not found!");
+    if (y < 0 or y >= m_surface_ptr->h) return;
+    if (x_begin < 0) x_begin = 0;
+    if (x_end > m_surface_ptr->w) x_end = m_surface_ptr->w;
+    if (x_begin >= x_end) return;
+
+    uint32_t* row = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(m_surface_ptr->pixels) + y * m_surface_ptr->pitch);
+    const uint32_t alpha = argb >> 24;
+    if (alpha == 0) return;
+    if (alpha == 255) {
+        std::fill(row + x_begin, row + x_end, argb);
+    } else {
+        for (int x = x_begin; x < x_end; x++) row[x] = blend_argb(argb, alpha, row[x]);
+    }
 }
 
 // Operator overloading ===================================================== //

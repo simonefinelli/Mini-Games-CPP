@@ -31,6 +31,13 @@ public:
     void clear_surface(const Color& c=Color::Black());
     void set_pixel(const Color& c, int x, int y);
 
+    // Fast paths for the ARGB8888 surface created by init(). Out-of-surface
+    // pixels are clipped. argb's alpha channel is respected (alpha blending).
+    void blend_pixel(uint32_t argb, float coverage, int x, int y);  // coverage 0..1 scales the alpha
+    void fill_span(uint32_t argb, int y, int x_begin, int x_end);   // pixels [x_begin, x_end)
+    inline int width() const {return m_surface_ptr ? m_surface_ptr->w : 0;}
+    inline int height() const {return m_surface_ptr ? m_surface_ptr->h : 0;}
+
     // Operator overloading ================================================= //
     ScreenBuffer& operator=(const ScreenBuffer& ScreenBuffer);
 

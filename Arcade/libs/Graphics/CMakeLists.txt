@@ -28,6 +28,7 @@ include_directories(include)
 # Add main executable
 add_executable(Graphics
     src/main.cpp
+    src/AsciiFont.cpp
     src/Color.cpp
     src/graphics_utils.cpp
     src/Screen.cpp
@@ -56,6 +57,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin") # runtime output f
 
 # List source files
 set(SOURCES
+    src/AsciiFont.cpp
     src/Color.cpp
     src/graphics_utils.cpp
     src/Screen.cpp

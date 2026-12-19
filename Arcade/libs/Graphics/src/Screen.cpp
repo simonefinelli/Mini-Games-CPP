@@ -229,6 +229,276 @@ void Screen::draw(const Circle2D& circle, const Color& color, bool fill, const C
     for (const Line2D& line : lines) draw(line, color);
 }
 
+/**
+ * Draw a single character with the built-in AsciiFont.
+ * Only the lit pixels are drawn, so whatever is behind the glyph stays visible.
+ * x, y are the pixel coordinates of the glyph's top-left corner; scale enlarges
+ * every font pixel to a scale x scale block.
+ */
+void Screen::draw_glyph(char c, int x, int y, const Color& color, int scale) {
+    // Check for window initialization
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const AsciiFont::Glyph& glyph = AsciiFont::glyph(c);
+    for (int row = 0; row < AsciiFont::GLYPH_HEIGHT; row++) {
+        if (glyph[row] == 0) continue;
+        for (int col = 0; col < AsciiFont::GLYPH_WIDTH; col++) {
+            if (!((glyph[row] >> (AsciiFont::GLYPH_WIDTH - 1 - col)) & 1)) continue;
+            if (scale <= 1) {
+                m_back_buffer.set_pixel(color, x + col, y + row);
+            } else {
+                for (int dy = 0; dy < scale; dy++)
+                    m_back_buffer.fill_span(color.get_pixel_color(), y + row * scale + dy,
+                                            x + col * scale, x + (col + 1) * scale);
+            }
+        }
+    }
+}
+
+/**
+ * Draw a line of text, one glyph after the other (no line wrapping).
+ */
+void Screen::draw_text(const std::string& text, int x, int y, const Color& color, int scale) {
+    const int step = AsciiFont::GLYPH_WIDTH * std::max(1, scale);
+    for (char c : text) {
+        if (c != ' ') draw_glyph(c, x, y, color, scale);
+        x += step;
+    }
+}
+
+// Smooth shapes ============================================================ //
+//
+// The anti-aliased shapes below work out, for every pixel near the shape, how
+// much of the pixel the shape covers (0..1) and blend the colour by that much.
+// For round shapes the coverage comes from the distance between the pixel's
+// centre and the shape's edge: a pixel whose centre sits exactly on the edge
+// is half covered.
+
+namespace {
+
+inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+// Pixel range [begin, end) touched by the interval [lo, hi], clipped to [0, size)
+inline void pixel_range(float lo, float hi, int size, int& begin, int& end) {
+    begin = std::max(0, static_cast<int>(std::floor(lo)));
+    end = std::min(size, static_cast<int>(std::floor(hi)) + 1);
+}
+
+}  // namespace
+
+void Screen::fill_rect(float x, float y, float w, float h, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const int x0 = static_cast<int>(std::lround(x));
+    const int x1 = static_cast<int>(std::lround(x + w));
+    const int y0 = std::max(0, static_cast<int>(std::lround(y)));
+    const int y1 = std::min(static_cast<int>(m_height), static_cast<int>(std::lround(y + h)));
+
+    for (int row = y0; row < y1; row++) m_back_buffer.fill_span(color.get_pixel_color(), row, x0, x1);
+}
+
+void Screen::fill_vertical_gradient(float x, float y, float w, float h, const Color& top, const Color& bottom) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+    if (h <= 0.0f) return;
+
+    const uint32_t a = top.get_pixel_color();
+    const uint32_t b = bottom.get_pixel_color();
+    const int x0 = static_cast<int>(std::lround(x));
+    const int x1 = static_cast<int>(std::lround(x + w));
+    const int y_start = static_cast<int>(std::lround(y));
+    const int y0 = std::max(0, y_start);
+    const int y1 = std::min(static_cast<int>(m_height), static_cast<int>(std::lround(y + h)));
+
+    for (int row = y0; row < y1; row++) {
+        const float t = clamp01((row - y_start + 0.5f) / h);
+        uint32_t out = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            const float ca = static_cast<float>((a >> shift) & 0xFF);
+            const float cb = static_cast<float>((b >> shift) & 0xFF);
+            out |= static_cast<uint32_t>(ca + (cb - ca) * t + 0.5f) << shift;
+        }
+        m_back_buffer.fill_span(out, row, x0, x1);
+    }
+}
+
+/**
+ * A thick line with round ends (a "capsule"): every pixel closer to the segment
+ * p0-p1 than thickness/2 is covered.
+ */
+void Screen::draw_thick_line(const Vec2D& p0, const Vec2D& p1, float thickness, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const float r = thickness * 0.5f;
+    const float ax = p0.get_x(), ay = p0.get_y();
+    const float dx = p1.get_x() - ax, dy = p1.get_y() - ay;
+    const float len2 = dx * dx + dy * dy;
+    const uint32_t argb = color.get_pixel_color();
+
+    int x_begin, x_end, y_begin, y_end;
+    pixel_range(std::min(ax, ax + dx) - r - 1.0f, std::max(ax, ax + dx) + r + 1.0f, m_width, x_begin, x_end);
+    pixel_range(std::min(ay, ay + dy) - r - 1.0f, std::max(ay, ay + dy) + r + 1.0f, m_height, y_begin, y_end);
+
+    for (int py = y_begin; py < y_end; py++) {
+        const float cy = py + 0.5f;
+        for (int px = x_begin; px < x_end; px++) {
+            const float cx = px + 0.5f;
+            const float t = len2 > 0.0f ? clamp01(((cx - ax) * dx + (cy - ay) * dy) / len2) : 0.0f;
+            const float ex = ax + t * dx - cx;
+            const float ey = ay + t * dy - cy;
+            const float coverage = clamp01(r - std::sqrt(ex * ex + ey * ey) + 0.5f);
+            if (coverage > 0.0f) m_back_buffer.blend_pixel(argb, coverage, px, py);
+        }
+    }
+}
+
+void Screen::fill_circle(const Vec2D& center, float radius, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const float cx0 = center.get_x(), cy0 = center.get_y();
+    const uint32_t argb = color.get_pixel_color();
+
+    int x_begin, x_end, y_begin, y_end;
+    pixel_range(cx0 - radius - 1.0f, cx0 + radius + 1.0f, m_width, x_begin, x_end);
+    pixel_range(cy0 - radius - 1.0f, cy0 + radius + 1.0f, m_height, y_begin, y_end);
+
+    for (int py = y_begin; py < y_end; py++) {
+        const float ey = py + 0.5f - cy0;
+        for (int px = x_begin; px < x_end; px++) {
+            const float ex = px + 0.5f - cx0;
+            const float coverage = clamp01(radius - std::sqrt(ex * ex + ey * ey) + 0.5f);
+            if (coverage > 0.0f) m_back_buffer.blend_pixel(argb, coverage, px, py);
+        }
+    }
+}
+
+void Screen::draw_ring(const Vec2D& center, float radius, float thickness, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const float cx0 = center.get_x(), cy0 = center.get_y();
+    const float half = thickness * 0.5f;
+    const float outer = radius + half;
+    const uint32_t argb = color.get_pixel_color();
+
+    int x_begin, x_end, y_begin, y_end;
+    pixel_range(cx0 - outer - 1.0f, cx0 + outer + 1.0f, m_width, x_begin, x_end);
+    pixel_range(cy0 - outer - 1.0f, cy0 + outer + 1.0f, m_height, y_begin, y_end);
+
+    for (int py = y_begin; py < y_end; py++) {
+        const float ey = py + 0.5f - cy0;
+        for (int px = x_begin; px < x_end; px++) {
+            const float ex = px + 0.5f - cx0;
+            const float d = std::sqrt(ex * ex + ey * ey);
+            const float coverage = clamp01(half - std::fabs(d - radius) + 0.5f);
+            if (coverage > 0.0f) m_back_buffer.blend_pixel(argb, coverage, px, py);
+        }
+    }
+}
+
+void Screen::fill_rounded_rect(float x, float y, float w, float h, float corner_radius, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+
+    const float rad = std::min(corner_radius, std::min(w, h) * 0.5f);
+    const float cx0 = x + w * 0.5f, cy0 = y + h * 0.5f;
+    const float inner_hx = w * 0.5f - rad, inner_hy = h * 0.5f - rad;
+    const uint32_t argb = color.get_pixel_color();
+
+    int x_begin, x_end, y_begin, y_end;
+    pixel_range(x - 1.0f, x + w + 1.0f, m_width, x_begin, x_end);
+    pixel_range(y - 1.0f, y + h + 1.0f, m_height, y_begin, y_end);
+
+    for (int py = y_begin; py < y_end; py++) {
+        const float qy = std::fabs(py + 0.5f - cy0) - inner_hy;
+        for (int px = x_begin; px < x_end; px++) {
+            const float qx = std::fabs(px + 0.5f - cx0) - inner_hx;
+            // Signed distance to the rounded rectangle (negative inside)
+            const float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
+            const float d = std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - rad;
+            const float coverage = clamp01(0.5f - d);
+            if (coverage > 0.0f) m_back_buffer.blend_pixel(argb, coverage, px, py);
+        }
+    }
+}
+
+/**
+ * Scan-line polygon fill with anti-aliasing: every pixel row is sampled by
+ * SUBSAMPLES scan lines, and the spans between edge crossings add their exact
+ * horizontal coverage. Works for any simple polygon (even-odd rule).
+ */
+void Screen::fill_polygon(const std::vector<Vec2D>& points, const Color& color) {
+    if (!m_window_ptr) throw std::runtime_error("Window not initialized!");
+    if (points.size() < 3) return;
+
+    constexpr int SUBSAMPLES = 4;
+    constexpr float SUB_WEIGHT = 1.0f / SUBSAMPLES;
+
+    float min_x = points[0].get_x(), max_x = min_x;
+    float min_y = points[0].get_y(), max_y = min_y;
+    for (const Vec2D& p : points) {
+        min_x = std::min(min_x, p.get_x()); max_x = std::max(max_x, p.get_x());
+        min_y = std::min(min_y, p.get_y()); max_y = std::max(max_y, p.get_y());
+    }
+
+    int x_begin, x_end, y_begin, y_end;
+    pixel_range(min_x, max_x, m_width, x_begin, x_end);
+    pixel_range(min_y, max_y, m_height, y_begin, y_end);
+    if (x_begin >= x_end or y_begin >= y_end) return;
+
+    const uint32_t argb = color.get_pixel_color();
+    std::vector<float> coverage(x_end - x_begin);
+    std::vector<float> crossings;
+
+    // Add weight * (covered part of each pixel) for the span [a, b)
+    auto add_span = [&](float a, float b) {
+        a = std::max(a, static_cast<float>(x_begin));
+        b = std::min(b, static_cast<float>(x_end));
+        if (b <= a) return;
+        const int ia = static_cast<int>(std::floor(a));
+        const int ib = static_cast<int>(std::floor(b));
+        if (ia == ib) {
+            coverage[ia - x_begin] += (b - a) * SUB_WEIGHT;
+            return;
+        }
+        coverage[ia - x_begin] += (ia + 1 - a) * SUB_WEIGHT;
+        for (int i = ia + 1; i < ib; i++) coverage[i - x_begin] += SUB_WEIGHT;
+        if (ib < x_end) coverage[ib - x_begin] += (b - ib) * SUB_WEIGHT;
+    };
+
+    for (int py = y_begin; py < y_end; py++) {
+        std::fill(coverage.begin(), coverage.end(), 0.0f);
+
+        for (int s = 0; s < SUBSAMPLES; s++) {
+            const float sy = py + (s + 0.5f) * SUB_WEIGHT;
+            crossings.clear();
+
+            size_t j = points.size() - 1;
+            for (size_t i = 0; i < points.size(); i++) {
+                const float yi = points[i].get_y(), yj = points[j].get_y();
+                if ((yi <= sy and yj > sy) or (yj <= sy and yi > sy)) {
+                    const float xi = points[i].get_x(), xj = points[j].get_x();
+                    crossings.push_back(xi + (sy - yi) / (yj - yi) * (xj - xi));
+                }
+                j = i;
+            }
+
+            std::sort(crossings.begin(), crossings.end());
+            for (size_t k = 0; k + 1 < crossings.size(); k += 2) add_span(crossings[k], crossings[k + 1]);
+        }
+
+        // Fully covered stretches are filled in one go, edges are blended
+        for (int px = x_begin; px < x_end;) {
+            const float c = coverage[px - x_begin];
+            if (c >= 0.999f) {
+                const int run_start = px;
+                while (px < x_end and coverage[px - x_begin] >= 0.999f) px++;
+                m_back_buffer.fill_span(argb, py, run_start, px);
+            } else {
+                if (c > 0.001f) m_back_buffer.blend_pixel(argb, c, px, py);
+                px++;
+            }
+        }
+    }
+}
+
 // Operator overloading ===================================================== //
 
 // Destructor =============================================================== //
